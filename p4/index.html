@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Memoria de la práctica 4 de Robótica de Servicio">
+    <title>Práctica 4 | Robótica de Servicio</title>
+    <link rel="stylesheet" href="../style.css">
+</head>
+
+<body>
+    <header class="site-header">
+        <nav class="site-nav" aria-label="Navegación principal">
+            <a class="site-brand" href="../">Robótica de Servicio</a>
+            <span class="nav-note">Blog de la práctica 4</span>
+        </nav>
+    </header>
+
+    <main class="container">
+        <p class="breadcrumb"><a href="../">Inicio</a> / Práctica 4</p>
+
+        <header class="page-hero">
+            <p class="eyebrow">Amazon Warehouse</p>
+            <h1>Práctica 4:</h1>
+            <p>Robot logistico que recoge las 6 estanterías del almacén y las recoloca planificando las rutas con OMPL.</p>
+        </header>
+
+        <article class="content-card">
+            <nav class="callout" aria-label="Contenido">
+                <strong>En esta memoria</strong>
+                <p><a href="#objetivos">Objetivos</a> · <a href="#hito1">Hito 1</a> · <a href="#hito2">Hito 2</a> · <a href="#hito3">Hito 3</a> · <a href="#problemas">Problemas</a></p>
+            </nav>
+
+            <section aria-labelledby="introduccion">
+                <h2 id="introduccion">Introducción</h2>
+                <p>El robot tiene que ir a por cada estantería, meterse debajo, levantarla y llevarla a una zona de destino sin chocarse con nada. La práctica la he desarrollado en 3 hitos/fases como se nos comentó en clase, cada uno con su .py: primero,usando el robot holonómico como un punto en el espacio, luego teniendo en cuenta su geometría(vacío y tambien cuando carga una estanteria) y por último adaptando lo ya implementado a que funcione con un robot Ackermann que no puede girar sobre sí mismo.</p>
+                <p>Los destinos los elegí yo, se pueden ver en la siguiente imagen:</p>
+                <figure class="figure-card">
+                    <img src="resources/warehousee.png" alt="Vista del almacen con goal positions de las estanterias">
+                </figure>
+            </section>
+
+            <section id="objetivos" aria-labelledby="titulo-objetivos">
+                <h2 id="titulo-objetivos">Objetivos</h2>
+                <ul>
+                    <li>Pasar el mapa a una máscara de ocupación(0 y 1)y relacionar las coordenadas del mundo con píxeles.</li>
+                    <li>Aprender a planificar las rutas con OMPL y validar los estados con el mapa.</li>
+                    <li>Una maquina de estados para la tarea: acercarse, alinearse, entrar, levantar, salir, llevar, soltar y volver al inicio.</li>
+                    <li>Adaptar la planificación y el control a un robot Ackermann en la fase final.</li>
+                </ul>
+            </section>
+
+            <section aria-labelledby="titulo-comun">
+                <h2 id="titulo-comun">Base común</h2>
+                <p class="phase-label">Mapa</p>
+                <p>El mapa (415 × 279 px) se procesa tal que todo lo que sea mas blanco que el 95% del máximo es libre(es decir simplemente pixeles blancos son espacio libre). Para pasar de mundo a píxel en vez de hacer el registro otra vez como en la práctica 1, uso que el píxel (0,0) es el punto (6.8, 10.31) del mundo de gazebo(me lo dijeron) y sabiendo las dimensiones del almacén (20.62 × 13.6m),la conversión es solo escalar e invertir ejes.</p>
+                <p>Los obstáculos se inflan erosionando la máscara de libres con un kernel al igual que en la práctica 1, y el mapa se va actualizando(dependiendo de la fase): cuando cojo una estantería, se borra del mapa y cuando la coloco/suelto la añado como obstáculo en la posición donde la he dejado,asi las siguientes rutas la tendran en cuenta.</p>
+
+                <p class="phase-label">Máquina de estados</p>
+                <p>Es la misma en los 3 hitos. Por cada estantería: <b>PLAN_PICK</b> planifica la ruta que lleva hasta la posición de pre-pick (1.8 m delante de la estantería), <b>GO_PICK_PRE</b> sigue la ruta a la posición pre-pick, <b>ALIGN_PICK</b> se alinea para entrar recto(sino hay riesgo de que al llevar la estanteria torcida se caiga), <b>ENTER_PICK</b> entra recto debajo, <b>LIFT</b> levanta/agarra, <b>EXIT_PICK</b> sale marcha atras recto. Luego lo mismo para dejarla: <b>PLAN_PLACE</b>, <b>GO_PLACE_PRE</b> (2 m delante del destino), <b>ALIGN_PLACE</b>, <b>ENTER_PLACE</b>, <b>PUTDOWN</b> y <b>EXIT_PLACE</b>. Al final,cuando acaba las 6 vuelve a casa (<b>GO_HOME</b>).</p>
+                <p>Las entradas y salidas de debajo de la estantería las hago sin planificador,porque solo es avanzar o retroceder en línea recta.</p>
+            </section>
+
+            <section id="hito1" aria-labelledby="titulo-hito1">
+                <h2 id="titulo-hito1">Hito 1 · Robot holonómico como punto en el espacio</h2>
+                <p>El robot es un punto, y se lo hacemos saber a ompl usando RealVectorStateSpace(2), y los obstáculos se inflan 0.6 m para compensar su tamaño y que no choque. El validador solo mira si el píxel del punto es libre en el mapa inflado. Planifico con RRTstar por 3 segundos.</p>
+                <p>Para seguir la ruta, si el error de orientación es grande gira sobre sí mismo y si no avanza corrigiendo. La ruta se pinta en el 3D con <code>showPath</code> y en el mapa con <code>showNumpy</code> (obstáculos, zona inflada y path).</p>
+                <figure class="figure-card video-card">
+                    <video controls preload="metadata" playsinline>
+                        <source src="resources/p4hito1.mp4" type="video/mp4">
+                        Si tu navegador no puede reproducir este vídeo.Prueba chrome o puedes abrir el archivo <a href="resources/p4hito1.mp4">aquí</a>.
+                    </video>
+                </figure>
+            </section>
+
+            <section id="hito2" aria-labelledby="titulo-hito2">
+                <h2 id="titulo-hito2">Hito 2 · Geometría real</h2>
+                <p>Aqui ya no vale el punto,se nos pedia ahora tener en cuenta las dimensiones del robot y de la estantería(cuando el robot la carga) : la inflación baja a 0.1 m (margen de seguridad) y el estado pasa a tener orientación,(x, y, yaw). Uso DubinsStateSpace con un radio de giro de 0.05 m que es basicamente decirle que puede girar sobre si mismo.</p>
+                <p>El validador comprueba el contorno del rectángulo del robot cada 10 cm, rotado con su yaw. Si va vacío usa el robot (0.5 × 0.4 m) y si va cargado usa la estantería (2 × 0.8 m), con un flag "carrying". Como en el mapa solo se ven las patas de las estanterías, al inicio las añado todas como rectángulos completos.</p>
+                <p>Tambien pinto en el mapa el rectángulo del robot (verde) o de la estantería (naranja) en cada tick, así se ve el "rastro" y el user comprueba que no pisa nada.</p>
+                <figure class="figure-card video-card">
+                    <video controls preload="metadata" playsinline>
+                        <source src="resources/p4hito2.mp4" type="video/mp4">
+                        Si tu navegador no puede reproducir este vídeo.Prueba chrome o puedes abrir el archivo <a href="resources/p4hito2.mp4">aquí</a>.
+                    </video>
+                </figure>
+            </section>
+
+            <section id="hito3" aria-labelledby="titulo-hito3">
+                <h2 id="titulo-hito3">Hito 3 · Robot Ackermann</h2>
+                <p>En esta fase ya tenemos todo implementado,simplemente tenia que adaptar el codigo para que funcionase con el robot ackerman,este robot no gira sobre sí mismo, así que el espacio pasa a ReedsSheppStateSpace con un radio de giro de 1.3 m, que permite ir hacia delante y marcha atrás. La ruta la interpolo cada 10 cm y para cada punto guardo si es marcha atrás o no (mirando si el desplazamiento va contra la orientación).</p>
+                <p>Para seguirla ruta que nos dan con esta plataforma, tras varios intentos decidi cambiar respecto a la version anterior y usar  pure pursuit: busco un punto a 0.8 m del eje trasero dentro del tramo actual, calculo la curvatura del arco hasta ese punto y w = v · curvatura.</p>
+                <p>Las salidas también cambian: al soltar la estantería el robot retrocede 2.2 m desde donde la dejó, para tener sitio para maniobrar sin girar en el sitio, ya que de otra forma siempre se me chocaba.</p>
+                <figure class="figure-card video-card">
+                    <video controls preload="metadata" playsinline>
+                        <source src="resources/p4hito3.mp4" type="video/mp4">
+                        Si tu navegador no puede reproducir este vídeo.Prueba chrome o puedes abrir el archivo <a href="resources/p4hito3.mp4">aquí</a>.
+                    </video>
+                </figure>
+            </section>
+
+            <section aria-labelledby="problemas">
+                <h3 id="problemas">Problemas y decisiones</h3>
+                <ol>
+                    <li><strong>El goal con yaw = π.</strong> Al poner la orientación final a math.pi OMPL se me quedaba con "Waiting for goal region samples" para siempre. Pensaba que era el mapa y moví los puntos de destino un par de veces, pero al final era que los límites del yaw son [-π, π). Con -math.pi se arreglo.</li>
+                    <li><strong>Tamaño de la estantería.</strong> Si hacía la estantería un poco más grande (1.1 m de semilargo,para intentar que ompl evite colisiones) los puntos previos de los destinos 1 y 2 quedaban dentro de la zona inflada y el goal era inválido. Lo dejé en 1.0 m y moví esos dos puntos a x = -3.8.</li>
+                    <li><strong>Control del ackerman</strong> Seguir la ruta dada por el ompl con el robot ackerman fue bastante dificil,el codigo simple de control que usaba me hacia el robot sobreoscilar y no convergia a la ruta, implementando pure pursuit y haciendo que vaya mas lento.</li>
+                </ol>
+            </section>
+
+            <section id="resultados" aria-labelledby="titulo-resultados">
+                <h2 id="titulo-resultados">Resultados</h2>
+                <p>En los 3 hitos el robot coloca las 6 estanterías y vuelve a casa.Aunque en el hito/fase 3,a veces el ackerman no se centra exactamente y puede chocar o dejar las estanterias giradas. Los vídeos de cada hito están en su sección.</p>
+            </section>
+        </article>
+
+        <a class="back-link" href="../">← Volver al inicio</a>
+    </main>
+
+    <footer class="site-footer">Robótica de Servicio · Práctica 4</footer>
+</body>
+
+</html>
