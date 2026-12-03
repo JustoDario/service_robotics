@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Memoria de la práctica 5 de Robótica de Servicio">
+    <title>Práctica 5 | Robótica de Servicio</title>
+    <link rel="stylesheet" href="../style.css">
+</head>
+
+<body>
+    <header class="site-header">
+        <nav class="site-nav" aria-label="Navegación principal">
+            <a class="site-brand" href="../">Robótica de Servicio</a>
+            <span class="nav-note">Blog de práctica 5</span>
+        </nav>
+    </header>
+
+    <main class="container">
+        <p class="breadcrumb"><a href="../">Inicio</a> / Práctica 5</p>
+
+        <header class="page-hero">
+            <p class="eyebrow">Montecarlo laser localization</p>
+            <h1>Práctica 5:</h1>
+            <p>Autolocalización de un robot aspiradora usando un filtro de partículas con Montecarlo.</p>
+        </header>
+
+        <article class="content-card">
+            <nav class="callout" aria-label="Contenido">
+                <strong>En esta memoria</strong>
+                <p><a href="#objetivos">Objetivos</a> · <a href="#desarrollo">Desarrollo</a> · <a href="#problemas">Problemas</a> · <a href="#resultados">Resultados</a></p>
+            </nav>
+
+            <section aria-labelledby="introduccion">
+                <h2 id="introduccion">Introducción</h2>
+                <p>El robot empieza sin saber dónde está, usando el algoritmo de Montecarlo el objetivo de esta practica es conseguir una autolocalización robusta y rápida. El robot dispone del mapa, la odometría y el lidar 2d. EL robot ira deambulando por el mapa mientras el filtro funciona y converge, mostrando en el WebGUI como las partículas se van juntando hasta quedarse encima del robot.</p>
+            </section>
+
+            <section id="objetivos" aria-labelledby="titulo-objetivos">
+                <h2 id="titulo-objetivos">Objetivos/Fases</h2>
+                <ul>
+                    <li>Que el robot deambule por la casa sin chocarse.</li>
+                    <li>Generación y dispersion de las partículas y modelo de movimiento usando la odometría.</li>
+                    <li>Modelo de observación con el laser, remuestreo por ruleta y estimación de la posición final.</li>
+                </ul>
+            </section>
+
+            <section id="desarrollo" aria-labelledby="titulo-desarrollo">
+                <h2 id="titulo-desarrollo">Desarrollo</h2>
+
+                <p class="phase-label">Paso 1 · Deambular</p>
+                <p>Para empezar por lo facil (me daba menos pereza) primero implementé una máquina de estados simple con dos estados: <b>FORWARD</b> avanza recto hasta que hay algo a menos de 0.5 m en el sector frontal y <b>TURNING</b> gira hacia el lado con más espacio libre (sumando las distancias del láser de cada lado).</p>
+                <p>Además la distancia libre que tiene que ver para dejar de girar es aleatoria (entre 0.9 y 2.5 m), sino el robot repetía siempre el mismo recorrido.</p>
+
+                <p class="phase-label">Paso 2 · Partículas y modelo de movimiento</p>
+                <p>Para cada partícula ,que es una posible posición del robot (x, y, yaw) con un peso tengo una instancia del dataclass particle. Al principio se reparten uniformemente por la casa. Y luego,cada vez que la odometría dice que el robot ha avanzado un minimo, cojo el incremento en distancia y ángulo y muevo cada partícula lo mismo pero siguiendo su propia orientación, más un poco de ruido gaussiano porque la odometría no es exacta(esto me confundio un poco pero le implemente ruido para que sea realista y porque en internet lo hacian asi).</p>
+                <p>Para probarlo puse las partículas al principio alrededor de la posición real del robot. Se ve como la nube sigue al robot pero se va abriendo y alejando de él, ya que solo con la odometría el error no para de crecer(por el ruido gausiano que añadi):</p>
+                <figure class="figure-card">
+                    <img src="resources/paso2_movimiento_1.png" alt="Nube de particulas siguiendo al robot al principio">
+                    <figcaption>Al principio la nube va con el robot.</figcaption>
+                </figure>
+                <figure class="figure-card">
+                    <img src="resources/paso2_movimiento_3.png" alt="Nube de particulas separada del robot">
+                    <figcaption>Un rato después solo con odometría la nube se ha ido separando.</figcaption>
+                </figure>
+
+                <p class="phase-label">Paso 3 · Modelo de observación, ruleta y estimación</p>
+                <p>Para cada partícula se calculo el laser teórico usando ray castin,es decir, desde la posición del láser de esa partícula  avanzo por cada rayo en pasos de 5 cm hasta encontrar un píxel negro en el mapa(simular el reocrrido del laser). Luego comparo el láser teórico con el real con la distancia "Manhattan" (media de las diferencias en valor absoluto) y se usa para calcular el peso de cada particula. Las partículas que caen dentro de una pared tienen peso 0.</p>
+                <p>Con los pesos calculo la posición estimada como la media ponderada de las partícula. Despues hago el remuestreo con el algoritmo de la ruleta, cada partícula tiene un trozo de ruleta proporcional a su peso, así que las buenas se copian muchas veces y las malas desaparecen. A las copias les sumo un poco de ruido para que no queden todas en el mismo punto (variedad de exploración), y un 5% de las partículas nuevas las pongo aleatorias por el mapa por si el filtro converge en un sitio equivocado.</p>
+                <p>En el WebGUI el peso de cada partícula se ve como su opacidad, así que las partículas malas casi no se ven.</p>
+            </section>
+
+            <section aria-labelledby="problemas">
+                <h3 id="problemas">Problemas y decisiones</h3>
+                <ol>
+                    <li><strong>El mapa viene en float.</strong> Al principio comprobaba si un píxel era libre con > 128 como en la practica 1, pero aquí  getMap  devuelve el mapa entre 0 y 1, así que ningún pixel era libre y la función que busca posiciones libres para las partículas se quedaba en un bucle infinito.</li>
+                    <li><strong>Partículas invisibles.</strong> Mandaba las partículas con peso 1/300 y no se veía ninguna. Mirando el código del WebGUI resulta que usa el peso como opacidad, así que ahora mando el peso dividido entre el peso máximo.</li>
+                    <li><strong>Ray casting lento.</strong> Calcular 18 rayos para 300 partículas punto a punto tarda bastante y se veia latencia y mientras tanto el robot sigue avanzando sin mirar el láser. Lo dejé así porque con stop_dist = 0.5 m le da margen para no chocarse, y además bajé la velocidad del robot a 0.2 m/s para que avance menos a ciegas mientras calcula.</li>
+                </ol>
+            </section>
+
+            <section id="resultados" aria-labelledby="titulo-resultados">
+                <h2 id="titulo-resultados">Resultados</h2>
+                <p>Empezando con las partículas dispersas por toda la casa, el filtro converge en unos segundos y la posición estimada se queda pegada a la real mientras el robot deambula aunque con un poco de delay y con errores de unos 15-25 cm:</p>
+                <figure class="figure-card">
+                    <img src="resources/paso3_convergido.png" alt="Particulas convergidas sobre el robot">
+                    <figcaption>Filtro convergido, error 0.05 m.</figcaption>
+                </figure>
+                <figure class="figure-card video-card">
+                    <video controls preload="metadata" playsinline>
+                        <source src="resources/p5montecarlo.mp4" type="video/mp4">
+                        Si tu navegador no puede reproducir este vídeo.Prueba chrome o puedes abrir el archivo <a href="resources/p5montecarlo.mp4">aquí</a>.
+                    </video>
+                </figure>
+            </section>
+        </article>
+
+        <a class="back-link" href="../">← Volver al inicio</a>
+    </main>
+
+    <footer class="site-footer">Robótica de Servicio · Práctica 5</footer>
+</body>
+
+</html>
