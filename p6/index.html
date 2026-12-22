@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Memoria de la práctica 6 de Robótica de Servicio">
+    <title>Práctica 6 | Robótica de Servicio</title>
+    <link rel="stylesheet" href="../style.css">
+</head>
+
+<body>
+    <header class="site-header">
+        <nav class="site-nav" aria-label="Navegación principal">
+            <a class="site-brand" href="../">Robótica de Servicio</a>
+            <span class="nav-note">Blog de práctica 6</span>
+        </nav>
+    </header>
+
+    <main class="container">
+        <p class="breadcrumb"><a href="../">Inicio</a> / Práctica 6</p>
+
+        <header class="page-hero">
+            <p class="eyebrow">End-to-End Visual Control</p>
+            <h1>Práctica 6:</h1>
+            <p>Coche de Fórmula 1 que sigue la línea roja usando una red neuronal entrenada por imitación (Behavior Cloning).</p>
+        </header>
+
+        <article class="content-card">
+            <nav class="callout" aria-label="Contenido">
+                <strong>En esta memoria</strong>
+                <p><a href="#objetivos">Objetivos</a> · <a href="#desarrollo">Desarrollo</a> · <a href="#resultados">Resultados</a></p>
+            </nav>
+
+            <section aria-labelledby="introduccion">
+                <h2 id="introduccion">Introducción</h2>
+                <p>La práctica consiste en que un coche de Fórmula 1 siga la línea roja de un circuito, pero en vez de programar el controlador a mano, la red neuronal aprende a conducir imitando a un experto(dataset): recibe la imagen de la cámara y devuelve la velocidad lineal (V) y la angular (W).</p>
+                <p>Esta práctica me hacía especial ilusión porque toca el Robot Learning, que es mi área de interés y en lo que me quiero especializar. Me dio la oportunidad de poner en práctica el Imitation Learning, que ya había usado en algunas hackatones con políticas como ACT para controlar brazos robóticos de LeRobot, pero esta vez en un problema muy distinto, conducir un coche a partir de una sola cámara.</p>
+                <figure class="figure-card">
+                    <img src="resources/apuntes_imitation_learning.png" alt="Apuntes a mano sobre Imitation Learning: Behavior Cloning, DAgger y sus problemas">
+                    <figcaption>Mis apuntes de la teoría de Imitation Learning de un curso que hice este verano (<a href="resources/apuntes_imitation_learning.pdf">PDF</a>). Esta práctica es justo el Behavior Cloning de la primera parte: tratar la conducción como un problema de regresión y minimizar el MSE entre la acción del experto y la de la red.</figcaption>
+                </figure>
+            </section>
+
+            <section id="objetivos" aria-labelledby="titulo-objetivos">
+                <h2 id="titulo-objetivos">Objetivos/Fases</h2>
+                <ul>
+                    <li>Preprocesar el dataset para que la red aprenda mejor.</li>
+                    <li>Entrenar una red PilotNet y exportarla a ONNX.</li>
+                    <li>Usar la red en el bucle del coche y evaluarla en el circuito simple y en el resto.</li>
+                </ul>
+            </section>
+
+            <section id="desarrollo" aria-labelledby="titulo-desarrollo">
+                <h2 id="titulo-desarrollo">Desarrollo</h2>
+
+                <p class="phase-label">Paso 1 · Preprocesado del dataset</p>
+                <p>Para el dataset usé el que se dá, que tiene datos de varios circuitos, 50.000 imagenes de la cámara del coche, cada una con la V y la W que mandó el experto en ese momento. El circuito simple se usa para probar la red al final.</p>
+                <p>Lo primero que noté es que no se le pueden pasar las imágenes a la red tal cual, hay que preprocesarlas,no solo para que coincidan con el tamaño que requiere pilotnet sinó que tambien para que la red aprenda mejor y performe mejor.</p>
+                <ul>
+                    <li><strong>Recorte.</strong> La mitad de arriba de la imagen es cielo y para conducir no sirve, así que me quedo con las filas 240 a 480(con un codigo simple pintando pixeles cada x filas averigué este rango). Así la red solo ve la carretera y la línea y aprende lo importante.</li>
+                    <li><strong>Redimensionado.</strong> La imagen luego se reduce a 66 × 200, que es el tamaño que usa PilotNet.</li>
+                    <li><strong>Normalización.</strong> Los píxeles los paso de 0-255 a 0-1, y V y W las divido por su máximo (7 y 2.5 al ver el dataset) para que las dos tengan un tamaño parecido y la red no se fije solo en la V, que tiene números más grandes. Esto lo metí dentro de la propia red, así en el codigo en Unibotics solo tengo que recortar y redimensionar la imagen.</li>
+                </ul>
+                <figure class="figure-card">
+                    <img src="resources/camara.png" alt="Imagen original de la camara del coche">
+                    <figcaption>Imagen original de la cámara (480 × 640). La mitad de arriba es cielo.</figcaption>
+                </figure>
+                <figure class="figure-card">
+                    <img src="resources/entrada_red.png" alt="Imagen recortada y reducida que entra a la red">
+                    <figcaption>La misma imagen recortada por debajo del horizonte y reducida a 66 × 200, que es lo que le paso a la red.</figcaption>
+                </figure>
+                <p>Luego hay otras cosas que hice ya que según la documentación del ejercicio, y como comprobe, ayudan a que la red aprenda mejor:</p>
+                <ul>
+                    <li><strong>Balanceo.</strong> En un circuito casi todo el rato se va recto, así que hay muchas más imágenes con W cerca de 0 que curvas fuertes . Si entrenas así la red aprende que lo más seguro es ir recto. Lo que hice fue dividir W en intervalos(bins) y, si un intervalo tiene más de 3000 imágenes, quito algunas al azar.</li>
+                    <li><strong>Aumentado de datos.</strong> Mientras entrena, a la mitad de las imágenes les doy la vuelta como en un espejo y le cambio el signo a W ,asi una curva a la izquierda pasa a ser una a la derecha. También les cambio un poco el brillo al azar. Así la red ve más variedad sin tener que conseguir más imágenes y mas datos por lo general significa mejor modelo.</li>
+                    <li><strong>Entrenamiento y validación.</strong> Separo un 80 % para entrenar y un 20 % para validar, que son imágenes que la red no usa para aprender y sirven para ver si de verdad funciona,es decir validar durante el entrenamiento aun, una vez entrenado para el test lo hago con el circuito simple.</li>
+                </ul>
+
+                <p class="phase-label">Paso 2 · Red y entrenamiento</p>
+                <p>Como red usé PilotNet,la que recomendaba el enunciado. Para implementarla y entrenar, pude ver que consta de 5 capas convolucionales, que sacan cosas de la imagen como donde está la línea y hacia donde curva, y después 4 capas normales que lo convierten en las dos salidas, V y W. Es pequeña (unos 250.000 params), así que la pude entrenar en mi portátil con PyTorch(RTX3050).</p>
+                <p>Entrenar consistióo basicamente en pasarle las imágenes, comparar lo que predice con lo que hizo el experto con el error cuadrático medio (MSE) y ajustar los pesos con el optimizador Adam. Para que no se aprenda el dataset de memoria (overfitting) probe a poner dropout, bajo el learning rate cuando el error de validación se estanca y termina el entrenamiento, entonces me quedo con el modelo de la época que mejor va en validación.</p>
+                <p>Al final exporto la red a ONNX. Como en Unibotics web no encontré dónde subir el archivo como en el video de ejemplo del enunciado en aulavirtual, lo subí a Hugging Face y mi código lo descarga al empezar. Después en cada iteración el código recorta la imagen de la cámara, se la pasa a la red y manda la V y la W que salen.</p>
+
+                <p class="phase-label">Resultado del entrenamiento</p>
+                <p>Entrené 40 épocas (unos 6 minutos en la GPU de mi portátil) y guardé cómo iba el error en cada una:</p>
+                <figure class="figure-card">
+                    <img src="resources/loss.png" alt="Error de entrenamiento y validacion por epoca">
+                    <figcaption>Error de entrenamiento (azul) y de validación (naranja) en cada época.</figcaption>
+                </figure>
+                <p>Aquí se ve el overfitting, el error de entrenamiento sigue bajando todo el rato, pero el de validación es mínimo en la época 1 (0.0086) y luego sube y se queda en torno a 0.015. Es decir, a partir de ahí la red se aprende de memoria las imágenes de entrenamiento en vez de aprender a conducir. Por eso el modelo que uso es el de la época 1, que es el que mejor funciona con imágenes que no ha visto.Esto fue muy dificil de entender para mi porque usando el modelo del ultimo epcoh el performance era mucho peor, era contraintuitivo que el mejor fuese el del primer epoch ya que uno pensaría que a más tiempo entrenando mejor rendimiento.</p>
+            </section>
+
+            <section id="resultados" aria-labelledby="titulo-resultados">
+                <h2 id="titulo-resultados">Resultados</h2>
+                <p>Con ese modelo el coche completa la vuelta en todos los circuitos que he probado:</p>
+                <table class="result-table">
+                    <tr><th>Circuito</th><th>Vuelta completa</th><th>Tiempo</th></tr>
+                    <tr><td>Simple</td><td>Sí</td><td>98 s</td></tr>
+                    <tr><td>Montmeló</td><td>Sí</td><td>158 s</td></tr>
+                    <tr><td>Nürburgring</td><td>Sí</td><td>132 s</td></tr>
+                    <tr><td>Montreal</td><td>Sí</td><td>294 s</td></tr>
+                </table>
+                <figure class="figure-card video-card">
+                    <video controls preload="metadata" playsinline>
+                        <source src="resources/simple.mp4" type="video/mp4">
+                        Si tu navegador no puede reproducir este vídeo, puedes abrir el archivo <a href="resources/simple.mp4">aquí</a>.
+                    </video>
+                    <figcaption>Circuito simple.</figcaption>
+                </figure>
+                <figure class="figure-card video-card">
+                    <video controls preload="metadata" playsinline>
+                        <source src="resources/montmelo.mp4" type="video/mp4">
+                        Si tu navegador no puede reproducir este vídeo, puedes abrir el archivo <a href="resources/montmelo.mp4">aquí</a>.
+                    </video>
+                    <figcaption>Montmeló.</figcaption>
+                </figure>
+                <figure class="figure-card video-card">
+                    <video controls preload="metadata" playsinline>
+                        <source src="resources/nurburgring.mp4" type="video/mp4">
+                        Si tu navegador no puede reproducir este vídeo, puedes abrir el archivo <a href="resources/nurburgring.mp4">aquí</a>.
+                    </video>
+                    <figcaption>Nürburgring.</figcaption>
+                </figure>
+                <figure class="figure-card video-card">
+                    <video controls preload="metadata" playsinline>
+                        <source src="resources/montreal.mp4" type="video/mp4">
+                        Si tu navegador no puede reproducir este vídeo, puedes abrir el archivo <a href="resources/montreal.mp4">aquí</a>.
+                    </video>
+                    <figcaption>Montreal.</figcaption>
+                </figure>
+            </section>
+        </article>
+
+        <a class="back-link" href="../">← Volver al inicio</a>
+    </main>
+
+    <footer class="site-footer">Robótica de Servicio · Práctica 6</footer>
+</body>
+
+</html>
